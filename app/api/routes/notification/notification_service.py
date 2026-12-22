@@ -2,7 +2,8 @@ import logging
 from datetime import datetime, timezone
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.routes.scheduler.model import Notification, ScheduledJob
@@ -68,19 +69,32 @@ class NotificationService:
     def _is_actionable(self, notification: Notification) -> bool:
         if notification.status != NOTIF_STATUS_UNREAD or not notification.related_job_id:
             return False
-        actions = notification.allowed_actions
+        return self._has_actionable_action(notification.allowed_actions)
+
+    @staticmethod
+    def _has_actionable_action(actions) -> bool:
         if isinstance(actions, dict):
             actions = actions.get("actions", [])
         return any(a in _ACTIONABLE_ACTIONS for a in (actions or []))
 
     async def unread_counts(self, user_id: UUID) -> tuple[int, int]:
-        stmt = select(Notification).where(
+        """(unread, unread and actionable), counted in one statement.
+
+        Actionable depends on what allowed_actions holds, so only that column
+        comes back, and only for unread rows tied to a job.
+        """
+        stmt = select(
+            func.count(),
+            func.jsonb_agg(Notification.allowed_actions, type_=JSONB).filter(
+                Notification.related_job_id.is_not(None)
+            ),
+        ).where(
             Notification.user_id == user_id,
             Notification.status == NOTIF_STATUS_UNREAD,
         )
-        notifications = list((await self.pg_session.execute(stmt)).scalars().all())
-        actionable = sum(1 for n in notifications if self._is_actionable(n))
-        return len(notifications), actionable
+        unread, job_actions = (await self.pg_session.execute(stmt)).one()
+        actionable = sum(1 for actions in (job_actions or []) if self._has_actionable_action(actions))
+        return unread, actionable
 
     async def unread_count(self, user_id: UUID) -> int:
         count, _ = await self.unread_counts(user_id)
@@ -102,15 +116,18 @@ class NotificationService:
         return notification
 
     async def mark_all_read(self, user_id: UUID) -> int:
-        stmt = select(Notification).where(
-            Notification.user_id == user_id,
-            Notification.status == NOTIF_STATUS_UNREAD,
+        # updated_at follows through the column's onupdate, as it did row by row.
+        stmt = (
+            update(Notification)
+            .where(
+                Notification.user_id == user_id,
+                Notification.status == NOTIF_STATUS_UNREAD,
+            )
+            .values(status=NOTIF_STATUS_READ)
         )
-        notifications = list((await self.pg_session.execute(stmt)).scalars().all())
-        for n in notifications:
-            n.status = NOTIF_STATUS_READ
+        result = await self.pg_session.execute(stmt)
         await self.pg_session.commit()
-        return len(notifications)
+        return result.rowcount
 
     async def take_action(
         self,

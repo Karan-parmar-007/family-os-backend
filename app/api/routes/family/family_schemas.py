@@ -1,4 +1,5 @@
 from datetime import datetime
+from decimal import Decimal
 from uuid import UUID
 from typing import List, Optional
 from pydantic import BaseModel, Field, ConfigDict, EmailStr
@@ -13,7 +14,7 @@ class FamilyCreateRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=255, description="Name of the family")
     currency: str = Field(default="USD", max_length=3, description="Currency code (e.g., USD, INR)")
     timezone: str = Field(default="Asia/Kolkata", max_length=64, description="Timezone name")
-    origin_amount: float = Field(..., ge=1.0, description="Initial pool balance in creator currency (>= 1)")
+    origin_amount: float = Field(..., ge=1.0, description="Opening balance in the family currency (>= 1)")
 
     model_config = ConfigDict(
         alias_generator=to_camel,
@@ -25,6 +26,7 @@ class FamilyUpdateRequest(BaseModel):
     name: Optional[str] = Field(default=None, min_length=1, max_length=255)
     currency: Optional[str] = Field(default=None, max_length=3)
     timezone: Optional[str] = Field(default=None, max_length=64)
+    convert_amounts: bool = True
 
     model_config = ConfigDict(
         alias_generator=to_camel,
@@ -61,7 +63,6 @@ class FamilySummaryResponse(BaseModel):
     timezone: str
     is_manager: bool
     membership_code: str
-    link_code: str
     created_at: datetime
 
     model_config = ConfigDict(
@@ -88,7 +89,6 @@ class FamilyCreateResponse(BaseModel):
     currency: str
     timezone: str
     membership_code: str
-    link_code: str
 
     model_config = ConfigDict(
         alias_generator=to_camel,
@@ -101,6 +101,7 @@ class FamilyUpdateResponse(BaseModel):
     name: str
     currency: str
     timezone: str
+    conversion_rate: Decimal | None = None
 
     model_config = ConfigDict(
         alias_generator=to_camel,

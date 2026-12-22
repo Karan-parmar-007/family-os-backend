@@ -1,5 +1,6 @@
 # app/api/routes/profile/profile_schemas.py
 from datetime import datetime
+from decimal import Decimal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, field_validator
@@ -82,6 +83,7 @@ class ProfileUpdateRequest(BaseModel):
     display_name: str | None = None
     currency_code: str | None = None
     timezone: str | None = None
+    convert_amounts: bool = True
 
     @field_validator("display_name")
     @classmethod
@@ -131,8 +133,8 @@ class ProfileResponse(BaseModel):
     display_name: str
     personal_currency: str
     timezone: str
-    personal_code: str
     max_family_memberships: int
     is_active: bool
     setup_completed_at: datetime
     created_at: datetime
+    conversion_rate: Decimal | None = None

@@ -56,7 +56,6 @@ class _ScheduleFields(BaseModel):
 
 class InsuranceCreateRequest(_ScheduleFields):
     insurance_name: str = Field(..., min_length=1, max_length=255)
-    type: str | None = Field(default=None, max_length=64)
     category_id: UUID | None = None
     provider: str | None = Field(default=None, max_length=255)
     policy_number: str | None = Field(default=None, max_length=128)
@@ -123,8 +122,8 @@ class InsuranceResponse(BaseModel):
     id: UUID
     family_id: UUID
     insurance_name: str
-    type: str
     category_id: UUID | None = None
+    category_name: str | None = None
     provider: str | None = None
     policy_number: str | None = None
     insured_member: UUID | None = None
@@ -152,6 +151,7 @@ class InsuranceResponse(BaseModel):
     let_everyone_edit: bool = False
     can_edit: bool = False
     is_personal: bool = False
+    currency: str
     installments: list[InstallmentResponse] | None = None
     created_at: datetime
 

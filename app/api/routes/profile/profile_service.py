@@ -14,6 +14,7 @@ from app.api.routes.profile.profile_schemas import (
     ProfileSetupRequest,
     ProfileUpdateRequest,
 )
+from app.core.ledger_currency_service import change_ledger_currency
 
 logger = logging.getLogger(__name__)
 
@@ -72,13 +73,21 @@ class ProfileService:
         self,
         profile: FosProfile,
         req: ProfileUpdateRequest,
-    ) -> FosProfile:
+    ) -> tuple[FosProfile, Decimal | None]:
         if req.display_name is not None:
             profile.display_name = req.display_name
+        rate = None
         if req.currency_code is not None:
-            profile.personal_currency = req.currency_code
+            rate = await change_ledger_currency(
+                self.pg_session,
+                scope="PERSONAL",
+                ledger_id=profile.id,
+                to_currency=req.currency_code,
+                convert_amounts=req.convert_amounts,
+                changed_by=profile.id,
+            )
         if req.timezone is not None:
             profile.timezone = req.timezone
         await self.pg_session.commit()
         await self.pg_session.refresh(profile)
-        return profile
+        return profile, rate

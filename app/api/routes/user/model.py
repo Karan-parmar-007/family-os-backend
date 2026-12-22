@@ -1,20 +1,14 @@
-import secrets
 from datetime import datetime
 from typing import ClassVar, List, TYPE_CHECKING
 from uuid import UUID
 
 import uuid6
 from pydantic import EmailStr
-from sqlalchemy import Column, DateTime, String
+from sqlalchemy import Column, DateTime
 from sqlmodel import Field, Relationship, SQLModel, func
 
 if TYPE_CHECKING:
     from app.api.routes.family.model import Family
-
-
-def generate_friend_code() -> str:
-    """Generate an 8-digit numeric friend code (keeps leading zeros)."""
-    return f"{secrets.randbelow(100000000):08d}"
 
 
 class UserFamilyLink(SQLModel, table=True):
@@ -53,10 +47,6 @@ class UserBase(SQLModel, table=True):
     is_super_admin: bool = Field(default=False)  # Plan 10
     preferred_currency: str = Field(default="INR")  # Plan 10
     personal_currency: str = Field(default="INR")  # Plan 10
-    friend_code: str = Field(
-        default_factory=generate_friend_code,
-        sa_column=Column(String(length=8), unique=True, index=True, nullable=False),
-    )
     created_at: datetime = Field(
         sa_column=Column(
             DateTime(timezone=True),

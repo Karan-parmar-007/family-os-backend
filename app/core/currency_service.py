@@ -7,6 +7,7 @@ from sqlalchemy import select, and_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.routes.currency.model import CurrencyRate, FosCurrency
+from app.core.errors import ValidationError
 
 _CENTS = Decimal("0.01")
 
@@ -112,14 +113,7 @@ async def convert(
 ) -> ConvertedAmount:
     rate = await get_rate(session, base, quote)
     if rate is None:
-        return ConvertedAmount(
-            amount=amount,
-            converted=amount,
-            rate=None,
-            is_converted=False,
-            base_currency=base,
-            quote_currency=quote,
-        )
+        raise ValidationError(f"There is no exchange rate from {base} to {quote}")
     converted = _round2(amount * rate)
     return ConvertedAmount(
         amount=amount,

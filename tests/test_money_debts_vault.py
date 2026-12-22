@@ -27,7 +27,6 @@ async def test_money_debts_and_vault_flows(db_session):
         sso_user_id=str(u_id),
         email=u.email,
         display_name="Head User",
-        personal_code=f"{secrets.randbelow(100000000):08d}",
         personal_currency="USD",
         max_family_memberships=2,
         setup_completed_at=now,
@@ -39,7 +38,6 @@ async def test_money_debts_and_vault_flows(db_session):
         currency="USD",
         timezone="Asia/Kolkata",
         membership_code=f"{secrets.randbelow(100000000):08d}",
-        link_code=f"{secrets.randbelow(100000000):08d}",
     )
     link = UserFamilyLink(user_id=u_id, family_id=fam_id, is_family_manager=True)
     savings = FamilyTotalSavings(family_id=fam_id, origin_amount=1000.0, total_savings=1000.0)
@@ -123,13 +121,13 @@ async def test_money_debts_and_vault_flows(db_session):
         assert debt_data["linkedRuleId"] is not None
         debt_id = debt_data["id"]
 
-        # Manual update of amount_paid
-        res = client.patch(
-            f"/api/familyos/debts/{debt_id}",
-            json={"amountPaid": 12000.0},
+        # Settle by recording the remaining payment, not by typing a paid total.
+        res = client.post(
+            f"/api/familyos/debts/{debt_id}/payments",
+            json={"amount": 10000.0, "affectsBalance": False},
             headers=headers,
         )
-        assert res.status_code == 200
+        assert res.status_code == 200, res.text
         assert res.json()["status"] == "SETTLED"
         assert res.json()["remainingAmount"] == 0.0
 

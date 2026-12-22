@@ -4,7 +4,7 @@ from fastapi import APIRouter, HTTPException, status
 
 from app.api.all_dependencies.login_required import LoggedInUserDep
 from app.api.dependencies import InsuranceServiceDep
-from app.api.routes.insurance.insurance_routes import _resp, detail
+from app.api.routes.insurance.insurance_routes import _currencies, _resp, detail
 from app.api.routes.insurance.insurance_schemas import (
     InsuranceCreateRequest,
     InsuranceListResponse,
@@ -31,8 +31,20 @@ async def list_personal_insurance(
 ) -> InsuranceListResponse:
     items, total = await insurance_service.list_personal_insurances(user.id, pagination)
     summaries = await insurance_service.installment_summary([i.id for i in items])
+    names = await insurance_service.category_names({i.category_id for i in items if i.category_id})
+    currencies = await _currencies(insurance_service.pg_session, None, [(i, True) for i in items])
     return InsuranceListResponse.from_page(
-        [_resp(i, True, can_edit=True, summary=summaries.get(i.id)) for i in items],
+        [
+            _resp(
+                i,
+                True,
+                can_edit=True,
+                summary=summaries.get(i.id),
+                category_name=names.get(i.category_id) if i.category_id else None,
+                currency=currencies[i.id],
+            )
+            for i in items
+        ],
         total=total,
         pagination=pagination,
     )

@@ -25,7 +25,6 @@ class AdminUserSummary(BaseModel):
     display_name: str
     personal_currency: str
     timezone: str
-    personal_code: str
     max_family_memberships: int
     family_count: int
     families: List[AdminUserFamilyItem]

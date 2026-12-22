@@ -5,7 +5,7 @@ from fastapi import APIRouter, HTTPException, Query, status
 
 from app.api.all_dependencies.login_required import LoggedInUserDep
 from app.api.dependencies import AssetsServiceDep
-from app.api.routes.assets.assets_routes import _resp
+from app.api.routes.assets.assets_routes import _currencies, _resp
 from app.api.routes.assets.assets_schemas import (
     AssetCreateRequest,
     AssetListResponse,
@@ -27,8 +27,10 @@ async def list_personal_assets(
     items, total, total_value = await assets_service.list_personal_assets(
         user.id, pagination, category_id=category_id
     )
+    rows = [(a, True) for a in items]
+    currencies = await _currencies(assets_service.pg_session, None, rows)
     return AssetListResponse.from_page(
-        [_resp(a, True, can_edit=True) for a in items],
+        [_resp(a, True, can_edit=True, currency=currencies[a.id]) for a in items],
         total=total,
         pagination=pagination,
     ).model_copy(update={"total_value": total_value})
@@ -42,7 +44,8 @@ async def create_personal_asset(
     family_id: UUID,
 ) -> AssetResponse:
     asset = await assets_service.create_personal_asset(user.id, family_id, request)
-    return _resp(asset, True, can_edit=True)
+    currencies = await _currencies(assets_service.pg_session, None, [(asset, True)])
+    return _resp(asset, True, can_edit=True, currency=currencies[asset.id])
 
 
 @router.get("/{asset_id}", response_model=AssetResponse)
@@ -54,7 +57,8 @@ async def get_personal_asset(
     asset = await assets_service.get_personal_asset(asset_id, user.id)
     if asset is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
-    return _resp(asset, True, can_edit=True)
+    currencies = await _currencies(assets_service.pg_session, None, [(asset, True)])
+    return _resp(asset, True, can_edit=True, currency=currencies[asset.id])
 
 
 @router.patch("/{asset_id}", response_model=AssetResponse)
@@ -68,7 +72,8 @@ async def update_personal_asset(
     if asset is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
     updated = await assets_service.update_asset(asset, request, actor_id=user.id)
-    return _resp(updated, True, can_edit=True)
+    currencies = await _currencies(assets_service.pg_session, None, [(updated, True)])
+    return _resp(updated, True, can_edit=True, currency=currencies[updated.id])
 
 
 @router.delete("/{asset_id}", status_code=status.HTTP_204_NO_CONTENT)

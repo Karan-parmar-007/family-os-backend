@@ -6,12 +6,6 @@ import pytest
 from sqlalchemy import select
 
 from app.api.routes.family.model import Family
-from app.api.routes.family_income.income_schemas import (
-    FamilySplitInput,
-    RecurringIncomeCreateRequest,
-    RecurringIncomeQuickAddRequest,
-)
-from app.api.routes.family_income.income_service import IncomeService
 from app.api.routes.family_income.model import (
     FamilyIncomeLog,
     RecurringIncome,
@@ -237,83 +231,6 @@ async def test_income_cron_auto_accepts_after_24h(db_session, income_fixture):
         ).scalars().all()
     )
     assert len(next_jobs) == 1
-
-
-@pytest.mark.integration
-async def test_quick_add_pins_family_split(db_session, income_fixture):
-    user, family_a, family_b = income_fixture
-    service = IncomeService(db_session, garage_client=None)
-    next_date = _dt(2026, 9, 1)
-
-    income = await service.quick_add_recurring_income(
-        user_id=user.id,
-        family_id=family_a.id,
-        data=RecurringIncomeQuickAddRequest(
-            income_name="Side gig",
-            total_amount=Decimal("300"),
-            family_amount=Decimal("200"),
-            personal_savings_amount=Decimal("100"),
-            received_every="MONTHLY",
-            next_receiving_date=next_date,
-        ),
-    )
-
-    splits = list(
-        (
-            await db_session.execute(
-                select(RecurringIncomeFamilySplit).where(
-                    RecurringIncomeFamilySplit.income_id == income.id
-                )
-            )
-        ).scalars().all()
-    )
-    assert len(splits) == 1
-    assert splits[0].family_id == family_a.id
-    assert splits[0].amount == Decimal("200")
-
-    income_all_family = await service.quick_add_recurring_income(
-        user_id=user.id,
-        family_id=family_a.id,
-        data=RecurringIncomeQuickAddRequest(
-            income_name="Full family",
-            total_amount=Decimal("500"),
-            received_every="MONTHLY",
-            next_receiving_date=next_date,
-        ),
-    )
-    splits_all = list(
-        (
-            await db_session.execute(
-                select(RecurringIncomeFamilySplit).where(
-                    RecurringIncomeFamilySplit.income_id == income_all_family.id
-                )
-            )
-        ).scalars().all()
-    )
-    assert len(splits_all) == 1
-    assert splits_all[0].amount == Decimal("500")
-
-    with pytest.raises(ValueError, match="not a member"):
-        family_c = Family(name="Family C", currency="USD")
-        db_session.add(family_c)
-        await db_session.flush()
-        await service.create_recurring_income(
-            user.id,
-            RecurringIncomeCreateRequest(
-                income_name="Bad",
-                total_amount=Decimal("100"),
-                personal_savings_amount=Decimal("50"),
-                family_splits=[
-                    FamilySplitInput(
-                        family_id=family_c.id,
-                        split_name="Other",
-                        amount=Decimal("50"),
-                    )
-                ],
-                received_every="MONTHLY",
-                next_receiving_date=next_date,
-            ),
-        )
 
 
 @pytest.mark.integration

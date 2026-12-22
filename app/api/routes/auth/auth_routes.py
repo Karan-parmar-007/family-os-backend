@@ -42,7 +42,6 @@ async def get_session(
                 display_name=fos_profile.display_name,
                 personal_currency=fos_profile.personal_currency,
                 timezone=fos_profile.timezone,
-                personal_code=fos_profile.personal_code,
                 max_family_memberships=fos_profile.max_family_memberships,
             )
     except Exception:

@@ -120,7 +120,11 @@ async def list_money_rules(
     rules, total = await service.list_rules(
         current_user.id, scope=scope, family_id=family_id, kind=kind, pagination=pagination, q=q
     )
-    items = [_format_rule(r, await service.can_edit_rule(current_user.id, r)) for r in rules]
+    membership = service.list_membership
+    items = [
+        _format_rule(r, await service.can_edit_rule(current_user.id, r, membership=membership))
+        for r in rules
+    ]
     return MoneyRuleListResponse.from_page(items, total=total, pagination=pagination)
 
 
@@ -187,8 +191,12 @@ async def list_money_events(
         q=q,
         pagination=pagination,
     )
+    membership = service.list_membership
     return MoneyEventListResponse.from_page(
-        [_format_event(e, await service.can_edit_event(current_user.id, e)) for e in events],
+        [
+            _format_event(e, await service.can_edit_event(current_user.id, e, membership=membership))
+            for e in events
+        ],
         total=total,
         pagination=pagination,
     )

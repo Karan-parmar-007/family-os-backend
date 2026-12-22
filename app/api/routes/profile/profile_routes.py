@@ -5,10 +5,13 @@ import logging
 from decimal import Decimal
 
 from fastapi import APIRouter, HTTPException, status
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.db_dependencies import PGSessionDep
 from app.api.dependencies import FamilyServiceDep
+from app.api.routes.currency.model import FosCurrency
 from app.api.routes.family.savings_schemas import (
     GlobalSavingsResponse,
     SavingsLedgerEntryResponse,
@@ -27,6 +30,15 @@ from app.auth.fos_profile import FosProfileDep
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/me", tags=["me"])
+
+
+async def _currency_is_active(session: AsyncSession, code: str) -> bool:
+    row = (
+        await session.execute(
+            select(FosCurrency.code).where(FosCurrency.code == code, FosCurrency.is_active.is_(True))
+        )
+    ).first()
+    return row is not None
 
 
 @router.get(
@@ -64,8 +76,7 @@ async def setup_profile(
     # Validate all fields before bailing — no early escape
     if not req.display_name:
         errors["displayName"] = "Display name is required"
-    if req.currency_code not in {"USD", "INR", "EUR", "GBP", "AED", "SGD",
-                                  "JPY", "AUD", "CAD", "CHF", "HKD", "NZD"}:
+    if not await _currency_is_active(session, req.currency_code):
         errors["currencyCode"] = f"Unsupported currency: {req.currency_code}"
     if req.timezone not in ALLOWED_TIMEZONES:
         errors["timezone"] = f"Unsupported timezone: {req.timezone}"
@@ -139,10 +150,7 @@ async def update_me(
 ) -> ProfileResponse:
     errors: dict[str, str] = {}
 
-    if req.currency_code is not None and req.currency_code not in {
-        "USD", "INR", "EUR", "GBP", "AED", "SGD",
-        "JPY", "AUD", "CAD", "CHF", "HKD", "NZD",
-    }:
+    if req.currency_code is not None and not await _currency_is_active(session, req.currency_code):
         errors["currencyCode"] = f"Unsupported currency: {req.currency_code}"
     if req.timezone is not None and req.timezone not in ALLOWED_TIMEZONES:
         errors["timezone"] = f"Unsupported timezone: {req.timezone}"
@@ -161,8 +169,8 @@ async def update_me(
             detail="Profile not found. Complete /me/setup first.",
         )
 
-    updated = await service.update_profile(profile, req)
-    return ProfileResponse.model_validate(updated)
+    updated, rate = await service.update_profile(profile, req)
+    return ProfileResponse.model_validate(updated).model_copy(update={"conversion_rate": rate})
 
 
 @router.get(

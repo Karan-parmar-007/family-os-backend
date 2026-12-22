@@ -130,13 +130,8 @@ def _is_local_origin(origin: str) -> bool:
 
 
 class FeatureSettings(BaseSettings):
-    FEATURE_SUBFAMILIES: bool = True
-    FEATURE_SHARING: bool = True
-    FEATURE_TRANSFERS: bool = True
-    FEATURE_SCHEDULER: bool = False
     FEATURE_NOTIFICATIONS: bool = True
     FEATURE_ENCRYPTION: bool = False
-    OWNERSHIP_STRICT: bool = True
 
     model_config = _base_config
 

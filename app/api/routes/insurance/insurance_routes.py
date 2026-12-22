@@ -1,9 +1,11 @@
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, status
+from sqlalchemy import select
 
 from app.api.all_dependencies.part_of_the_family import LoggedInFamilyMemberDep
 from app.api.dependencies import InsuranceServiceDep
+from app.api.routes.family.model import Family
 from app.api.routes.insurance.insurance_schemas import (
     InsuranceCreateRequest,
     InsuranceListResponse,
@@ -12,6 +14,7 @@ from app.api.routes.insurance.insurance_schemas import (
     InstallmentResponse,
 )
 from app.api.routes.insurance.insurance_service import InsuranceService
+from app.api.routes.profile.model import FosProfile
 from app.api.schemas.pagination import PaginationDep
 from app.core.scope import (
     entity_can_edit,
@@ -23,19 +26,64 @@ from app.core.scope import (
 router = APIRouter(prefix="/families/{family_id}/insurance", tags=["insurance"])
 
 
-def _resp(ins, is_personal: bool, *, can_edit: bool, summary: dict | None = None, installments=None) -> InsuranceResponse:
+def _resp(
+    ins,
+    is_personal: bool,
+    *,
+    can_edit: bool,
+    summary: dict | None = None,
+    installments=None,
+    category_name: str | None = None,
+    currency: str,
+) -> InsuranceResponse:
     data = ins.model_dump()
     data["is_personal"] = is_personal
     data["can_edit"] = can_edit
+    data["category_name"] = category_name
+    data["currency"] = currency
     data.update(summary or {})
     if installments is not None:
         data["installments"] = [InstallmentResponse.model_validate(i) for i in installments]
     return InsuranceResponse.model_validate(data)
 
 
+async def _currencies(session, family_id: UUID | None, rows: list[tuple]) -> dict:
+    """Currency of each policy: the family ledger, or the owner's personal ledger."""
+    family_currency = None
+    if family_id is not None:
+        family = await session.get(Family, family_id)
+        family_currency = family.currency if family is not None else "USD"
+    owner_ids = {ins.user_id for ins, personal in rows if personal and getattr(ins, "user_id", None)}
+    owners: dict = {}
+    if owner_ids:
+        found = await session.execute(
+            select(FosProfile.id, FosProfile.personal_currency).where(FosProfile.id.in_(owner_ids))
+        )
+        owners = {row.id: row.personal_currency for row in found}
+    out = {}
+    for ins, personal in rows:
+        if personal:
+            out[ins.id] = owners.get(ins.user_id) or family_currency or "USD"
+        else:
+            out[ins.id] = family_currency or "USD"
+    return out
+
+
 async def detail(service: InsuranceService, ins, is_personal: bool, *, can_edit: bool) -> InsuranceResponse:
     summary = (await service.installment_summary([ins.id])).get(ins.id)
-    return _resp(ins, is_personal, can_edit=can_edit, summary=summary, installments=await service.list_installments(ins))
+    names = await service.category_names({ins.category_id} if ins.category_id else set())
+    currencies = await _currencies(
+        service.pg_session, None if is_personal else ins.family_id, [(ins, is_personal)]
+    )
+    return _resp(
+        ins,
+        is_personal,
+        can_edit=can_edit,
+        summary=summary,
+        installments=await service.list_installments(ins),
+        category_name=names.get(ins.category_id) if ins.category_id else None,
+        currency=currencies[ins.id],
+    )
 
 
 async def _found(service: InsuranceService, insurance_id: UUID, family_id: UUID):
@@ -57,9 +105,18 @@ async def list_insurance(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not a member of this family")
     items, total = await insurance_service.list_insurances(family_id, pagination, scope_ctx=ctx)
     summaries = await insurance_service.installment_summary([i.id for i, _ in items])
+    names = await insurance_service.category_names({i.category_id for i, _ in items if i.category_id})
+    currencies = await _currencies(insurance_service.pg_session, family_id, items)
     return InsuranceListResponse.from_page(
         [
-            _resp(i, p, can_edit=entity_can_edit(ctx, i, is_personal=p), summary=summaries.get(i.id))
+            _resp(
+                i,
+                p,
+                can_edit=entity_can_edit(ctx, i, is_personal=p),
+                summary=summaries.get(i.id),
+                category_name=names.get(i.category_id) if i.category_id else None,
+                currency=currencies[i.id],
+            )
             for i, p in items
         ],
         total=total,

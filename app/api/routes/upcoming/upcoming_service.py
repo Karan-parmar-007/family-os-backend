@@ -1,4 +1,4 @@
-"""Upcoming: projected recurring income/expense runs, insurance installments and transfers.
+"""Upcoming: projected recurring income/expense runs and insurance installments.
 
 Projections use the same calendar stepping as the scheduler, so what shows
 here is what will post.
@@ -7,16 +7,14 @@ here is what will post.
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.routes.family.model import Family
 from app.api.routes.insurance.model import FamilyInsurance, FosInsuranceInstallment, PersonalInsurance
 from app.api.routes.money.model import FosMoneyRule
 from app.api.routes.profile.model import FosProfile
-from app.api.routes.transfer.model import Transfer
 from app.api.routes.upcoming.upcoming_schemas import UpcomingItem
-from app.core.constants import TRANSFER_STATUS_ACTIVE, TRANSFER_STATUS_PENDING
 from app.core.tz_eighteen import local_date, step_eighteen_utc
 
 _MAX_OCCURRENCES = 120
@@ -35,18 +33,6 @@ def _project_rule(rule: FosMoneyRule, horizon_end: datetime, tz: str) -> list[da
         out.append(cursor)
         runs += 1
         cursor = step_eighteen_utc(cursor, tz, rule.frequency, every_n=rule.every_n or 1, anchor_day=anchor)
-    return out
-
-
-def _project_transfer(t: Transfer, horizon_end: datetime, tz: str) -> list[datetime]:
-    out: list[datetime] = []
-    cursor = t.next_run_date
-    anchor = local_date(cursor, tz).day
-    while cursor <= horizon_end and len(out) < _MAX_OCCURRENCES:
-        if t.end_date is not None and cursor > t.end_date:
-            break
-        out.append(cursor)
-        cursor = step_eighteen_utc(cursor, tz, t.recurring_every or "MONTHLY", anchor_day=anchor)
     return out
 
 
@@ -125,49 +111,6 @@ class UpcomingService:
                         date=inst.due_at,
                     )
                 )
-
-        if personal:
-            sent = and_(Transfer.from_scope == "PERSONAL", Transfer.from_user_id == user_id)
-            received = and_(Transfer.to_scope == "PERSONAL", Transfer.to_user_id == user_id)
-        else:
-            sent = and_(Transfer.from_scope == "FAMILY", Transfer.family_id == family_id)
-            received = and_(Transfer.to_scope == "FAMILY", Transfer.to_family_id == family_id)
-        xfer_stmt = select(Transfer).where(
-            or_(sent, received),
-            Transfer.status.in_((TRANSFER_STATUS_PENDING, TRANSFER_STATUS_ACTIVE)),
-        )
-        for t in (await self.pg_session.execute(xfer_stmt)).scalars().all():
-            outgoing = (t.from_scope == "PERSONAL" and t.from_user_id == user_id) if personal else (
-                t.from_scope == "FAMILY" and t.family_id == family_id
-            )
-            direction = "OUT" if outgoing else "IN"
-            if t.status == TRANSFER_STATUS_PENDING:
-                items.append(
-                    UpcomingItem(
-                        type="TRANSFER_OFFER",
-                        direction=direction,
-                        name=t.note or "Transfer waiting for acceptance",
-                        amount=t.amount,
-                        source_type="TRANSFER",
-                        source_id=t.id,
-                        is_personal=personal,
-                        date=t.created_at,
-                    )
-                )
-            elif t.is_recurring and t.next_run_date:
-                for dt in _project_transfer(t, horizon_end, tz):
-                    items.append(
-                        UpcomingItem(
-                            type="AUTO_TRANSFER",
-                            direction=direction,
-                            name=t.note or "Recurring transfer",
-                            amount=t.amount,
-                            source_type="TRANSFER",
-                            source_id=t.id,
-                            is_personal=personal,
-                            date=dt,
-                        )
-                    )
 
         items.sort(key=lambda i: (i.date, i.name))
         return items

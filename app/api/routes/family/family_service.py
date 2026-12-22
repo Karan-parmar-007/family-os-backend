@@ -22,16 +22,14 @@ from app.api.routes.profile.model import FosProfile
 from app.api.routes.user.model import UserBase, UserFamilyLink
 from app.api.schemas.pagination import PaginationParams
 from app.core.constants import LEDGER_IN, LEDGER_SOURCE_ORIGIN, POOL_FAMILY, POOL_PERSONAL
-from app.core.currency_service import convert
+from app.core.ledger_currency_service import change_ledger_currency
 
 logger = logging.getLogger(__name__)
 
 
 class FamilyService:
-    def __init__(self, pg_session: AsyncSession, mongo_db=None, garage_client=None):
+    def __init__(self, pg_session: AsyncSession):
         self.pg_session = pg_session
-        self.mongo_db = mongo_db
-        self.garage_client = garage_client
 
     async def get_user_membership_stats(self, user_id: UUID) -> Tuple[int, int]:
         """Return (current_count, max_family_memberships)."""
@@ -70,26 +68,13 @@ class FamilyService:
                 detail=f"You have reached your maximum family memberships limit ({current_count}/{max_memberships}).",
             )
 
-        # Retrieve user profile to check currency conversion
-        prof_res = await self.pg_session.execute(select(FosProfile).where(FosProfile.id == user_id))
-        profile = prof_res.scalars().first()
-        user_currency = profile.personal_currency if profile else "USD"
-
-        # Convert origin amount if typed in user currency
-        conv_res = await convert(
-            self.pg_session,
-            Decimal(str(origin_amount)),
-            base=user_currency,
-            quote=currency,
-        )
-        converted_origin = conv_res.converted
+        converted_origin = Decimal(str(origin_amount)).quantize(Decimal("0.01"))
 
         family = Family(
             name=family_name.strip(),
             currency=currency.upper(),
             timezone=timezone_str,
             membership_code=generate_code(),
-            link_code=generate_code(),
         )
         self.pg_session.add(family)
         await self.pg_session.flush()
@@ -134,7 +119,9 @@ class FamilyService:
         name: Optional[str] = None,
         currency: Optional[str] = None,
         timezone_str: Optional[str] = None,
-    ) -> Family:
+        convert_amounts: bool = True,
+        changed_by: UUID | None = None,
+    ) -> tuple[Family, Decimal | None]:
         stmt = select(Family).where(Family.id == family_id)
         res = await self.pg_session.execute(stmt)
         family = res.scalars().first()
@@ -143,14 +130,24 @@ class FamilyService:
 
         if name is not None:
             family.name = name.strip()
+        rate = None
         if currency is not None:
-            family.currency = currency.upper()
+            if changed_by is None:
+                raise ValueError("changed_by is required when changing a family currency")
+            rate = await change_ledger_currency(
+                self.pg_session,
+                scope="FAMILY",
+                ledger_id=family_id,
+                to_currency=currency,
+                convert_amounts=convert_amounts,
+                changed_by=changed_by,
+            )
         if timezone_str is not None:
             family.timezone = timezone_str
 
         await self.pg_session.commit()
         await self.pg_session.refresh(family)
-        return family
+        return family, rate
 
     async def get_family_members(self, family_id: UUID) -> List[Tuple[FosProfile, UserFamilyLink]]:
         stmt = (

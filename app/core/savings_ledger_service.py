@@ -124,6 +124,20 @@ class SavingsLedgerService:
         row = await self._get_or_create_pool_row(pool, lock=lock)
         return Decimal(str(row.total_savings))
 
+    async def read_balance(self, pool: SavingsPoolRef) -> Decimal:
+        """Balance for read-only callers: one SELECT, and a pool with no row yet reads as 0.
+
+        `balance` creates the missing row, which a GET that never commits would
+        redo on every call.
+        """
+        model, key_col, key = self._pool_target(pool)
+        row = (
+            await self.session.execute(select(model.total_savings).where(getattr(model, key_col) == key))
+        ).first()
+        if row is None:
+            return Decimal("0")
+        return Decimal(str(row[0]))
+
     async def lock_pools(self, pools: list[SavingsPoolRef]) -> None:
         """Lock several pools in a fixed order so two-sided moves can't deadlock."""
         def key(p: SavingsPoolRef) -> tuple[str, str]:
@@ -132,20 +146,25 @@ class SavingsLedgerService:
         for pool in sorted(set(pools), key=key):
             await self._get_or_create_pool_row(pool, lock=True)
 
-    async def _get_or_create_pool_row(
-        self, pool: SavingsPoolRef, *, lock: bool = False
-    ) -> FamilyTotalSavings | UserGlobalPersonalSavings:
+    @staticmethod
+    def _pool_target(
+        pool: SavingsPoolRef,
+    ) -> tuple[type[FamilyTotalSavings] | type[UserGlobalPersonalSavings], str, UUID]:
+        """The cache table for a pool: (model, key column name, key value)."""
         if pool.pool_type == POOL_FAMILY:
             if not pool.family_id:
                 raise ValueError("family_id required for FAMILY pool")
-            model, key_col, key = FamilyTotalSavings, "family_id", pool.family_id
-        elif pool.pool_type == POOL_PERSONAL:
+            return FamilyTotalSavings, "family_id", pool.family_id
+        if pool.pool_type == POOL_PERSONAL:
             if not pool.user_id:
                 raise ValueError("user_id required for PERSONAL pool")
-            model, key_col, key = UserGlobalPersonalSavings, "user_id", pool.user_id
-        else:
-            raise ValueError(f"Unknown pool_type: {pool.pool_type}")
+            return UserGlobalPersonalSavings, "user_id", pool.user_id
+        raise ValueError(f"Unknown pool_type: {pool.pool_type}")
 
+    async def _get_or_create_pool_row(
+        self, pool: SavingsPoolRef, *, lock: bool = False
+    ) -> FamilyTotalSavings | UserGlobalPersonalSavings:
+        model, key_col, key = self._pool_target(pool)
         column = getattr(model, key_col)
         stmt = select(model).where(column == key)
         if lock:

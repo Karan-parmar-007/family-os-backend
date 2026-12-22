@@ -39,6 +39,30 @@ class FosCurrency(SQLModel, table=True):
     )
 
 
+class FosCurrencyConversion(SQLModel, table=True):
+    """One change of a family or personal ledger currency. rate is NULL when only the label changed."""
+
+    __tablename__: ClassVar[str] = "fos_currency_conversions"
+
+    id: UUID = Field(default_factory=uuid6.uuid7, primary_key=True)
+    scope: str = Field(max_length=16)
+    family_id: Optional[UUID] = Field(default=None, foreign_key="families.id")
+    owner_user_id: Optional[UUID] = Field(default=None, foreign_key="fos_profiles.id")
+    from_currency: str = Field(max_length=3)
+    to_currency: str = Field(max_length=3)
+    rate: Optional[Decimal] = Field(
+        default=None,
+        sa_column=Column(Numeric(24, 12), nullable=True),
+    )
+    amounts_converted: bool = Field(
+        sa_column=Column(Boolean, nullable=False),
+    )
+    created_by: Optional[UUID] = Field(default=None, foreign_key="fos_profiles.id")
+    created_at: datetime = Field(
+        sa_column=Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    )
+
+
 class CurrencyRate(SQLModel, table=True):
     """Legacy currency pair rates table (kept for backward compatibility)."""
     __tablename__: ClassVar[str] = "currency_rates"

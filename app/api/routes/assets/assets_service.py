@@ -8,7 +8,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.routes.assets.assets_schemas import AssetCreateRequest, AssetUpdateRequest
 from app.api.routes.assets.model import FamilyAssets, PersonalAsset
 from app.api.routes.category.category_service import CategoryService
+from app.api.routes.family.model import Family
+from app.api.routes.profile.model import FosProfile
 from app.api.schemas.pagination import PaginationParams
+from app.core.currency_service import get_rate
+from app.core.errors import ValidationError
 from app.core.scope import ScopeContext
 
 UNCATEGORIZED = "Uncategorized"
@@ -76,11 +80,33 @@ class AssetsService:
             ).where(*per_where),
         ).subquery()
 
-        total, total_value = (
+        total = (
+            await self.pg_session.execute(select(func.count()).select_from(combined))
+        ).scalar_one()
+        family = await self.pg_session.get(Family, family_id)
+        family_currency = family.currency if family is not None else "USD"
+        family_sum = (
             await self.pg_session.execute(
-                select(func.count(), func.coalesce(func.sum(combined.c.value), 0))
+                select(func.coalesce(func.sum(FamilyAssets.value), 0)).where(*fam_where)
             )
-        ).one()
+        ).scalar_one()
+        personal_groups = (
+            await self.pg_session.execute(
+                select(
+                    FosProfile.personal_currency,
+                    func.coalesce(func.sum(PersonalAsset.value), 0),
+                )
+                .join(FosProfile, FosProfile.id == PersonalAsset.user_id)
+                .where(*per_where)
+                .group_by(FosProfile.personal_currency)
+            )
+        ).all()
+        total_value = Decimal(str(family_sum))
+        for code, amount in personal_groups:
+            rate = await get_rate(self.pg_session, code, family_currency)
+            if rate is None:
+                raise ValidationError(f"There is no exchange rate from {code} to {family_currency}")
+            total_value += (Decimal(str(amount)) * rate).quantize(Decimal("0.01"))
         page = (
             await self.pg_session.execute(
                 select(combined.c.id, combined.c.is_personal)
@@ -90,7 +116,7 @@ class AssetsService:
             )
         ).all()
         rows = await self._load_page([(r.id, r.is_personal) for r in page])
-        return rows, int(total), Decimal(str(total_value))
+        return rows, int(total), total_value
 
     async def list_personal_assets(
         self,

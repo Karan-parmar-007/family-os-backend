@@ -44,7 +44,6 @@ from app.core.constants import (
     JOB_STATUS_DELAYED,
     JOB_STATUS_FAILED,
     JOB_STATUS_SKIPPED,
-    JOB_TYPE_AUTO_TRANSFER,
     JOB_TYPE_DEBT_EMI,
     JOB_TYPE_DEBT_INTEREST_INCREASE,
     JOB_TYPE_GOAL_CONTRIB,
@@ -65,7 +64,6 @@ from app.core.constants import (
     LEDGER_SOURCE_INVESTMENT_CONTRIB,
     LEDGER_SOURCE_RECURRING_EXPENSE,
     LEDGER_SOURCE_RECURRING_INCOME,
-    LEDGER_SOURCE_TRANSFER,
     POOL_FAMILY,
     POOL_PERSONAL,
 )
@@ -87,7 +85,6 @@ SOURCE_FAMILY_GOAL = "FAMILY_GOAL"
 SOURCE_PERSONAL_GOAL = "PERSONAL_GOAL"
 SOURCE_FAMILY_SAVINGS_PLAN = "FAMILY_SAVINGS_PLAN"
 SOURCE_PERSONAL_SAVINGS_PLAN = "PERSONAL_SAVINGS_PLAN"
-SOURCE_TRANSFER = "TRANSFER"
 SOURCE_FAMILY_ASSET = "FAMILY_ASSET"
 SOURCE_PERSONAL_ASSET = "PERSONAL_ASSET"
 SOURCE_FAMILY_INSURANCE = "FAMILY_INSURANCE"
@@ -115,8 +112,6 @@ async def apply_job(session: AsyncSession, job: ScheduledJob) -> ScheduledJob:
             return job
         elif job.job_type == JOB_TYPE_SAVINGS_PLAN_CONTRIB:
             await _apply_savings_plan_contrib(session, job)
-        elif job.job_type == JOB_TYPE_AUTO_TRANSFER:
-            await _apply_auto_transfer(session, job)
         elif job.job_type == JOB_TYPE_INSURANCE_PREMIUM:
             await _apply_insurance_premium(session, job)
         elif job.job_type == JOB_TYPE_DEBT_INTEREST_INCREASE:
@@ -658,19 +653,6 @@ async def _apply_savings_plan_contrib(session: AsyncSession, job: ScheduledJob) 
     completed = await check_completion(session, plan, job.source_type)
     if not completed:
         await create_or_replace_next_contrib_job(session, plan, job.source_type)
-
-
-async def _apply_auto_transfer(session: AsyncSession, job: ScheduledJob) -> None:
-    transfer = (
-        await session.execute(select(Transfer).where(Transfer.id == job.source_id))
-    ).scalar_one_or_none()
-    if transfer is None:
-        raise ValueError("Transfer not found")
-
-    from app.api.routes.transfer.transfer_service import TransferService
-
-    svc = TransferService(session)
-    await svc.execute_transfer_run(transfer)
 
 
 async def _apply_insurance_premium(session: AsyncSession, job: ScheduledJob) -> None:
