@@ -69,7 +69,7 @@ def test_profile_setup_flow():
         assert profile["displayName"] == "Karan Tester"
         assert profile["personalCurrency"] == "USD"
         assert profile["timezone"] == "Asia/Kolkata"
-        assert len(profile["personalCode"]) == 8
+        assert "personalCode" not in profile
         assert profile["maxFamilyMemberships"] == 2
         assert profile["isActive"] is True
 
@@ -89,7 +89,7 @@ def test_profile_setup_flow():
         assert sess_data["authenticated"] is True
         assert sess_data["profile"] is not None
         assert sess_data["profile"]["displayName"] == "Karan Tester"
-        assert sess_data["profile"]["personalCode"] == profile["personalCode"]
+        assert "personalCode" not in sess_data["profile"]
 
         # 6. PATCH /api/me updates profile fields
         update_req = {

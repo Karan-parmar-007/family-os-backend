@@ -9,7 +9,7 @@ from app.api.schemas.pagination import CamelPaginatedResponse
 
 
 class UpcomingItem(BaseModel):
-    type: str  # INCOME, EXPENSE, DEBT_EMI, INSURANCE_PREMIUM, PLAN_CONTRIB, GOAL_CONTRIB, AUTO_TRANSFER
+    type: str  # INCOME, EXPENSE, DEBT_EMI, INSURANCE_PREMIUM, PLAN_CONTRIB, GOAL_CONTRIB
     direction: str  # IN / OUT
     name: str
     amount: Decimal

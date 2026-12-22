@@ -5,9 +5,9 @@ from contextlib import asynccontextmanager
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from karan_sso.fastapi import CSRFMiddleware
 
 from app.api.main_router import main_router
+from app.auth.csrf import FamilyOsCSRFMiddleware
 from app.auth.sso import configure_sso, sso_settings
 from app.core.errors import register_exception_handlers
 from app.config import auth_settings, cors_settings, scheduler_settings
@@ -20,8 +20,8 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 
-async def _scheduler_tick() -> None:
-    pg = PostgresSession()
+async def _scheduler_tick(pg: PostgresSession) -> None:
+    """Run one tick on the app's long-lived engine (no per-tick engine or pool)."""
     async with pg._sessionmaker() as session:
         try:
             stats = await run_fos_tick(session)
@@ -29,8 +29,6 @@ async def _scheduler_tick() -> None:
                 logger.info("Scheduler tick: %s", stats)
         except Exception:
             logger.exception("Scheduler tick failed")
-        finally:
-            await pg.dispose()
 
 
 @asynccontextmanager
@@ -47,7 +45,7 @@ async def lifespan(app: FastAPI):
         await mongo_session.connect()
         await postgres_session.verify_connection()
         logger.info("PostgreSQL connected successfully")
-        await _scheduler_tick()
+        await _scheduler_tick(postgres_session)
     except Exception as exc:
         logger.exception("Startup verify or scheduler failed: %s", exc)
 
@@ -57,6 +55,7 @@ async def lifespan(app: FastAPI):
         scheduler.add_job(
             _scheduler_tick,
             "interval",
+            args=[postgres_session],
             minutes=scheduler_settings.SCHEDULER_TICK_MINUTES,
             coalesce=True,
             misfire_grace_time=3600,
@@ -92,7 +91,7 @@ app = FastAPI(
 register_exception_handlers(app)
 # Sign-in / refresh / logout live in SSO (/api/auth/*, routed by Caddy / the Vite proxy).
 app.add_middleware(
-    CSRFMiddleware,
+    FamilyOsCSRFMiddleware,
     exempt_prefixes=("/health", "/api/familyos/health"),
     settings=sso_settings,
 )

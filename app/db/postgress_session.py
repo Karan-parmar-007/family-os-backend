@@ -20,6 +20,8 @@ class PostgresSession:
         self._engine: AsyncEngine = create_async_engine(
             db_settings.POSTGRES_URL,
             echo=db_settings.POSTGRES_ECHO,
+            pool_pre_ping=True,
+            pool_recycle=1800,
             connect_args={"server_settings": {"timezone": "UTC"}},
         )
         self._sessionmaker: async_sessionmaker[AsyncSession] = async_sessionmaker(

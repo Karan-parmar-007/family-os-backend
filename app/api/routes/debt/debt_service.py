@@ -1189,13 +1189,8 @@ class DebtService:
         return debt
 
     async def _allowed_funding_family_ids(self, owner_user_id: UUID) -> set[UUID]:
-        """Families the owner belongs to, plus families with an active relationship."""
-        from app.api.routes.family.model import FamilyRelationship
-        from app.api.routes.family_relationship.family_relationship_service import (
-            RELATIONSHIP_ACTIVE,
-        )
-
-        owner_family_ids = set(
+        """Families the owner belongs to."""
+        return set(
             (
                 await self.pg_session.execute(
                     select(UserFamilyLink.family_id).where(
@@ -1204,26 +1199,6 @@ class DebtService:
                 )
             ).scalars().all()
         )
-        allowed = set(owner_family_ids)
-        if owner_family_ids:
-            related_rows = (
-                await self.pg_session.execute(
-                    select(
-                        FamilyRelationship.family_a_id,
-                        FamilyRelationship.family_b_id,
-                    ).where(
-                        FamilyRelationship.status == RELATIONSHIP_ACTIVE,
-                        or_(
-                            FamilyRelationship.family_a_id.in_(owner_family_ids),
-                            FamilyRelationship.family_b_id.in_(owner_family_ids),
-                        ),
-                    )
-                )
-            ).all()
-            for a_id, b_id in related_rows:
-                allowed.add(a_id)
-                allowed.add(b_id)
-        return allowed
 
     async def _validate_personal_payer(
         self, owner_user_id: UUID, payer_user_id: UUID, allowed_family_ids: set[UUID]
@@ -1233,7 +1208,7 @@ class DebtService:
             return
         if not allowed_family_ids:
             raise PermissionError(
-                "Personal savings may only come from the owner or members of linked families"
+                "Personal savings may only come from the owner or members of your families"
             )
         link = (
             await self.pg_session.execute(
@@ -1245,30 +1220,14 @@ class DebtService:
         ).scalar_one_or_none()
         if link is None:
             raise PermissionError(
-                "Personal savings may only come from the owner or members of linked families"
+                "Personal savings may only come from the owner or members of your families"
             )
 
     async def _validate_split_plan_access(
         self, owner_user_id: UUID, split_lines: list[dict]
     ) -> None:
-        """Owner/linked-family personal pools, member families, or related families may pay."""
-        from sqlalchemy import and_
-
-        from app.api.routes.family.model import FamilyRelationship
-        from app.api.routes.family_relationship.family_relationship_service import (
-            RELATIONSHIP_ACTIVE,
-        )
-
+        """Owner personal pools and member families may pay."""
         allowed_family_ids = await self._allowed_funding_family_ids(owner_user_id)
-        owner_family_ids = set(
-            (
-                await self.pg_session.execute(
-                    select(UserFamilyLink.family_id).where(
-                        UserFamilyLink.user_id == owner_user_id
-                    )
-                )
-            ).scalars().all()
-        )
         for line in split_lines:
             pool_type = line["pool_type"]
             if pool_type == "PERSONAL":
@@ -1285,27 +1244,7 @@ class DebtService:
                 raise ValueError(f"family_id is required for {pool_type}")
             if family_id in allowed_family_ids:
                 continue
-            relation = (
-                await self.pg_session.execute(
-                    select(FamilyRelationship.id).where(
-                        FamilyRelationship.status == RELATIONSHIP_ACTIVE,
-                        or_(
-                            and_(
-                                FamilyRelationship.family_a_id.in_(owner_family_ids),
-                                FamilyRelationship.family_b_id == family_id,
-                            ),
-                            and_(
-                                FamilyRelationship.family_b_id.in_(owner_family_ids),
-                                FamilyRelationship.family_a_id == family_id,
-                            ),
-                        ),
-                    )
-                )
-            ).scalar_one_or_none()
-            if relation is None:
-                raise PermissionError(
-                    f"Family {family_id} is not a member or accepted relationship family"
-                )
+            raise PermissionError(f"Family {family_id} is not one of your families")
 
     async def upsert_split_plan(
         self, debt: Debt, split_lines: list[dict]
@@ -2161,50 +2100,7 @@ class DebtService:
                     )
                 ).scalar_one_or_none()
                 if link is None:
-                    # Allow accepted relationship families linked to the owner's families
-                    from app.api.routes.family.model import FamilyRelationship
-                    from app.api.routes.family_relationship.family_relationship_service import (
-                        RELATIONSHIP_ACTIVE,
-                    )
-
-                    owner_family_ids = list(
-                        (
-                            await self.pg_session.execute(
-                                select(UserFamilyLink.family_id).where(
-                                    UserFamilyLink.user_id == owner_user_id
-                                )
-                            )
-                        ).scalars().all()
-                    )
-                    if not owner_family_ids:
-                        raise PermissionError(
-                            f"Owner must be a member of family {family_id} "
-                            "or have an accepted relationship with it"
-                        )
-                    from sqlalchemy import and_
-
-                    rel = (
-                        await self.pg_session.execute(
-                            select(FamilyRelationship.id).where(
-                                FamilyRelationship.status == RELATIONSHIP_ACTIVE,
-                                or_(
-                                    and_(
-                                        FamilyRelationship.family_a_id.in_(owner_family_ids),
-                                        FamilyRelationship.family_b_id == family_id,
-                                    ),
-                                    and_(
-                                        FamilyRelationship.family_b_id.in_(owner_family_ids),
-                                        FamilyRelationship.family_a_id == family_id,
-                                    ),
-                                ),
-                            )
-                        )
-                    ).scalar_one_or_none()
-                    if rel is None:
-                        raise PermissionError(
-                            f"Owner must be a member of family {family_id} "
-                            "or have an accepted relationship with it"
-                        )
+                    raise PermissionError(f"Owner must be a member of family {family_id}")
                 user_id = None
             elif scope_kind == "PERSONAL":
                 family_id = None

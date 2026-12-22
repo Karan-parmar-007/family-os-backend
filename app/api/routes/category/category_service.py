@@ -205,14 +205,11 @@ class CategoryService:
     async def _sync_name_snapshots(self, cat: FosCategory) -> None:
         """Assets, insurance and vault keep a readable name next to category_id."""
         from app.api.routes.assets.model import FamilyAssets, PersonalAsset
-        from app.api.routes.insurance.model import FamilyInsurance, PersonalInsurance
         from app.api.routes.vault.model import FosVaultItem
 
         for model, col in (
             (FamilyAssets, "type"),
             (PersonalAsset, "type"),
-            (FamilyInsurance, "type"),
-            (PersonalInsurance, "type"),
             (FosVaultItem, "category"),
         ):
             await self.pg_session.execute(

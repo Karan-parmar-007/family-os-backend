@@ -15,9 +15,6 @@ def generate_code() -> str:
     return f"{secrets.randbelow(100000000):08d}"
 
 
-generate_join_code = generate_code
-
-
 class Family(SQLModel, table=True):
     __tablename__: ClassVar[str] = "families"
 
@@ -32,16 +29,6 @@ class Family(SQLModel, table=True):
     membership_code: str = Field(
         default_factory=generate_code,
         sa_column=Column(String(8), unique=True, index=True, nullable=False),
-    )
-    # link_code: used to connect two families for cross-family transfers
-    link_code: str = Field(
-        default_factory=generate_code,
-        sa_column=Column(String(8), unique=True, index=True, nullable=False),
-    )
-    # legacy join_code kept for backward compatibility
-    join_code: Optional[str] = Field(
-        default=None,
-        sa_column=Column(String(8), unique=True, index=True, nullable=True),
     )
     vault_password_hash: Optional[str] = Field(
         default=None,
@@ -177,26 +164,6 @@ class SavingsLedger(SQLModel, table=True):
     )
     created_at: datetime = Field(
         sa_column=Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
-    )
-
-
-class FamilyRelationship(SQLModel, table=True):
-    __tablename__: ClassVar[str] = "family_relationships"
-
-    id: UUID = Field(default_factory=uuid6.uuid7, primary_key=True)
-    family_a_id: UUID = Field(foreign_key="families.id", index=True)
-    family_b_id: UUID = Field(foreign_key="families.id", index=True)
-    relationship_type: Optional[str] = Field(default=None)
-    label: Optional[str] = Field(default=None)
-    status: str = Field(default="PENDING")
-    initiated_by_family_id: UUID = Field(foreign_key="families.id")
-    initiated_by_user_id: UUID = Field(foreign_key="users.id")
-    responded_by_user_id: Optional[UUID] = Field(default=None, foreign_key="users.id")
-    created_at: datetime = Field(
-        sa_column=Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
-    )
-    updated_at: datetime = Field(
-        sa_column=Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
     )
 
 

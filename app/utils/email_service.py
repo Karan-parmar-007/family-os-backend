@@ -1,3 +1,5 @@
+import asyncio
+import html
 import logging
 import smtplib
 from email.mime.multipart import MIMEMultipart
@@ -124,6 +126,19 @@ class EmailService:
         message = self._build_message(to_email, subject, body)
         self._send(message)
         logger.info("Account setup email sent to %s", to_email)
+
+
+    async def send_vault_pin_code(self, to_email: str, code: str, vault_name: str, minutes: int) -> None:
+        subject = "Your vault PIN reset code - Family OS"
+        body = f"""
+        <html><body>
+          <p>Use this code to set a new PIN for {html.escape(vault_name)}:</p>
+          <p style="font-size: 24px; font-weight: bold; letter-spacing: 4px;">{code}</p>
+          <p>It works once and expires in {minutes} minutes. If you did not ask for it, ignore this email; your PIN has not changed.</p>
+        </body></html>
+        """
+        message = self._build_message(to_email, subject, body)
+        await asyncio.to_thread(self._send, message)
 
 
 email_service = EmailService()

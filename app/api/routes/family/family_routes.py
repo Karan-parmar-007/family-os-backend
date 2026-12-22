@@ -45,7 +45,8 @@ async def list_families(
 ) -> FamilyListResponse:
     """Return every family the authenticated user belongs to with cap metrics."""
     rows = await family_service.list_user_families(current_user.id)
-    count, max_cap = await family_service.get_user_membership_stats(current_user.id)
+    # One row per membership, and current_user is the profile the cap lives on,
+    # so neither needs another query.
     return FamilyListResponse(
         items=[
             FamilySummaryResponse(
@@ -55,13 +56,12 @@ async def list_families(
                 timezone=family.timezone,
                 is_manager=link.is_family_manager,
                 membership_code=family.membership_code,
-                link_code=family.link_code,
                 created_at=family.created_at,
             )
             for family, link in rows
         ],
-        membership_count=count,
-        max_family_memberships=max_cap,
+        membership_count=len(rows),
+        max_family_memberships=current_user.max_family_memberships,
     )
 
 
@@ -91,7 +91,6 @@ async def create_family(
         currency=new_family.currency,
         timezone=new_family.timezone,
         membership_code=new_family.membership_code,
-        link_code=new_family.link_code,
     )
 
 
@@ -106,17 +105,20 @@ async def update_family(
     family_service: FamilyServiceDep,
     current_user: LoggedInFamilyManagerDep,
 ) -> FamilyUpdateResponse:
-    updated = await family_service.update_family(
+    updated, conversion_rate = await family_service.update_family(
         family_id=family_id,
         name=request.name,
         currency=request.currency,
         timezone_str=request.timezone,
+        convert_amounts=request.convert_amounts,
+        changed_by=current_user.id,
     )
     return FamilyUpdateResponse(
         id=updated.id,
         name=updated.name,
         currency=updated.currency,
         timezone=updated.timezone,
+        conversion_rate=conversion_rate,
     )
 
 

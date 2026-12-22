@@ -21,7 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.routes.debt.simple_debt_models import FosDebt
+from app.api.routes.debt.simple_debt_models import FosDebt, FosDebtPayment
 from app.api.routes.family.model import Family
 from app.api.routes.insurance.model import FamilyInsurance, PersonalInsurance
 from app.api.routes.money.model import FosMoneyEvent, FosMoneyEventParty, FosMoneyRule
@@ -69,13 +69,41 @@ def next_due(rule: FosMoneyRule, after: datetime, tz: str) -> datetime:
 
 
 async def _apply_debt_and_legacy_insurance(
-    session: AsyncSession, rule: FosMoneyRule, amount: Decimal
+    session: AsyncSession, rule: FosMoneyRule, amount: Decimal, event: FosMoneyEvent | None = None
 ) -> None:
     if rule.debt_id:
         debt = await session.get(FosDebt, rule.debt_id, with_for_update=True)
         if debt and debt.status == "OPEN" and debt.add_emi_to_paid:
             total = Decimal(str(debt.amount))
-            debt.amount_paid = min(total, Decimal(str(debt.amount_paid)) + amount)
+            already = Decimal(str(debt.amount_paid))
+            applied = min(amount, max(Decimal("0"), total - already))
+            if applied > 0:
+                debt.amount_paid = min(total, already + applied)
+                payment = FosDebtPayment(
+                    debt_id=debt.id,
+                    amount=applied.quantize(Decimal("0.01")),
+                    paid_at=event.occurred_at if event is not None else rule.next_run_at,
+                    source="EMI",
+                    affects_balance=True,
+                    money_event_id=event.id if event is not None else None,
+                    created_by=rule.created_by,
+                )
+                session.add(payment)
+                await session.flush()
+                from app.api.routes.debt.simple_debt_models import FosDebtChange
+
+                session.add(
+                    FosDebtChange(
+                        debt_id=debt.id,
+                        kind="PAYMENT_ADDED",
+                        payment_id=payment.id,
+                        amount_after=applied,
+                        paid_before=already,
+                        paid_after=debt.amount_paid,
+                        note="EMI",
+                        created_by=None,
+                    )
+                )
             if debt.amount_paid >= total:
                 debt.status = "SETTLED"
                 rule.status = "COMPLETED"
@@ -144,7 +172,7 @@ async def _post_period(
     balance_after = await ledger.balance(pool_for(rule.scope, rule.family_id, rule.owner_user_id))
     if not is_income:
         event.is_overdrawn = balance_after < 0
-        await _apply_debt_and_legacy_insurance(session, rule, amount)
+        await _apply_debt_and_legacy_insurance(session, rule, amount, event)
     return event, balance_after
 
 

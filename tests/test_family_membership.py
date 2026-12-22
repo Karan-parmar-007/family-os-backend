@@ -1,5 +1,4 @@
 import pytest
-import secrets
 from datetime import datetime, timezone
 from uuid import uuid4
 from fastapi.testclient import TestClient
@@ -18,9 +17,6 @@ async def test_family_membership_cap_and_join_flow(db_session):
     now = datetime.now(timezone.utc)
     csrf = "test-csrf-token"
 
-    code_u1 = f"{secrets.randbelow(100000000):08d}"
-    code_u2 = f"{secrets.randbelow(100000000):08d}"
-
     # User 1: Manager
     u1_id = uuid4()
     u1 = UserBase(id=u1_id, email=f"u1-{u1_id.hex[:6]}@example.com", name="User One", password="x")
@@ -29,7 +25,6 @@ async def test_family_membership_cap_and_join_flow(db_session):
         sso_user_id=str(u1_id),
         email=u1.email,
         display_name="User One",
-        personal_code=code_u1,
         personal_currency="USD",
         max_family_memberships=2,
         setup_completed_at=now,
@@ -44,7 +39,6 @@ async def test_family_membership_cap_and_join_flow(db_session):
         sso_user_id=str(u2_id),
         email=u2.email,
         display_name="User Two",
-        personal_code=code_u2,
         personal_currency="USD",
         max_family_memberships=1,
         setup_completed_at=now,

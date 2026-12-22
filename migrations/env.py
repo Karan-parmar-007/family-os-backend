@@ -19,14 +19,13 @@ import app.api.routes.profile.model  # noqa: F401
 import app.api.routes.money.model  # noqa: F401
 import app.api.routes.vault.model  # noqa: F401
 import app.api.routes.debt.simple_debt_models  # noqa: F401
+import app.api.routes.access_token.model  # noqa: F401
 import app.api.routes.family_income.model  # noqa: F401
 import app.api.routes.goals.model  # noqa: F401
 import app.api.routes.insurance.model  # noqa: F401
 import app.api.routes.savings.model  # noqa: F401
 import app.api.routes.savings_plans.model  # noqa: F401
 import app.api.routes.scheduler.model  # noqa: F401
-import app.api.routes.transfer.model  # noqa: F401
-import app.api.routes.friend.model  # noqa: F401
 import app.api.routes.investments.model  # noqa: F401  (Plan 04)
 import app.api.routes.currency.model  # noqa: F401  (Plan 10)
 import app.core.funding_service  # noqa: F401  (Plan 01: payment_split_plans, payment_split_lines, funding_breakdown_entries)

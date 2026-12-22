@@ -16,7 +16,6 @@ from app.api.routes.goals.model import FamilyGoal, PersonalGoal
 from app.api.routes.insurance.model import FamilyInsurance, PersonalInsurance
 from app.api.routes.savings_plans.model import FamilySavingsPlan, PersonalSavingsPlan
 from app.api.routes.scheduler.model import Notification, ScheduledJob
-from app.api.routes.transfer.model import Transfer
 from app.config import scheduler_settings
 from app.core.constants import (
     ACTION_ACCEPT,
@@ -66,7 +65,6 @@ from app.scheduler.jobs import (
     SOURCE_PERSONAL_GOAL,
     SOURCE_PERSONAL_INSURANCE,
     SOURCE_PERSONAL_SAVINGS_PLAN,
-    SOURCE_TRANSFER,
     apply_job,
 )
 
@@ -500,14 +498,6 @@ class JobActionService:
             if ins:
                 ins.status = "CANCELLED"
                 ins.next_premium_date = None
-            return
-
-        if st == SOURCE_TRANSFER:
-            transfer = (
-                await self.session.execute(select(Transfer).where(Transfer.id == sid))
-            ).scalar_one_or_none()
-            if transfer:
-                transfer.is_recurring = False
             return
 
     async def _advance_source_after_skip(self, job: ScheduledJob) -> None:

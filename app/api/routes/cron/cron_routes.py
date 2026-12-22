@@ -15,7 +15,7 @@ async def run_cron_now(
     session: PGSessionDep,
     force: bool = Query(
         False,
-        description="Admins only: apply every ACTIVE rule / recurring transfer even if not yet due.",
+        description="Admins only: apply every ACTIVE rule even if not yet due.",
     ),
 ) -> dict:
     """Run the same tick the interval scheduler uses; only due items are posted."""
@@ -25,7 +25,6 @@ async def run_cron_now(
     return {
         "moneyRulesApplied": stats.get("money_rules_applied", 0),
         "insuranceInstallmentsPaid": stats.get("insurance_installments_paid", 0),
-        "transferRuns": stats.get("transfer_runs", 0),
         "skipped": bool(stats.get("skipped")),
         "forced": force,
     }

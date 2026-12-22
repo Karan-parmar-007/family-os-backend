@@ -15,7 +15,6 @@ class ProfileSummary(BaseModel):
     display_name: str
     personal_currency: str
     timezone: str
-    personal_code: str
     max_family_memberships: int
 
 

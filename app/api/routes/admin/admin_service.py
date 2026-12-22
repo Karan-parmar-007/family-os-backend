@@ -40,7 +40,6 @@ class AdminService:
                 or_(
                     func.lower(FosProfile.email).like(term),
                     func.lower(FosProfile.display_name).like(term),
-                    func.lower(FosProfile.personal_code).like(term),
                 )
             )
         total = (
@@ -81,7 +80,6 @@ class AdminService:
                 display_name=p.display_name,
                 personal_currency=p.personal_currency,
                 timezone=p.timezone,
-                personal_code=p.personal_code,
                 max_family_memberships=p.max_family_memberships,
                 family_count=len(by_user[p.id]),
                 families=by_user[p.id],
@@ -131,7 +129,6 @@ class AdminService:
         from app.api.routes.money.model import FosMoneyRule, FosMoneyEvent
         from app.api.routes.vault.model import FosVaultItem
         from app.api.routes.family.model import UserGlobalPersonalSavings, SavingsLedger
-        from app.api.routes.transfer.model import Transfer
         from app.api.routes.insurance.model import PersonalInsurance
         from app.api.routes.assets.model import PersonalAsset
 
@@ -141,11 +138,6 @@ class AdminService:
         await self.session.execute(delete(FosMoneyRule).where(FosMoneyRule.created_by == user_id, FosMoneyRule.scope == "PERSONAL"))
         await self.session.execute(delete(UserGlobalPersonalSavings).where(UserGlobalPersonalSavings.user_id == user_id))
         await self.session.execute(delete(SavingsLedger).where(SavingsLedger.user_id == user_id, SavingsLedger.family_id.is_(None)))
-        await self.session.execute(
-            delete(Transfer).where(
-                (Transfer.from_user_id == user_id) | (Transfer.to_user_id == user_id) | (Transfer.created_by == user_id)
-            )
-        )
         await self.session.execute(delete(PersonalInsurance).where(PersonalInsurance.user_id == user_id))
         try:
             await self.session.execute(delete(PersonalAsset).where(PersonalAsset.user_id == user_id))
@@ -233,9 +225,7 @@ class AdminService:
             FosFamilyInvite,
             SavingsLedger,
         )
-        from app.api.routes.transfer.model import Transfer
         from app.api.routes.insurance.model import FamilyInsurance, PersonalInsurance
-        from app.api.routes.family.model import FamilyRelationship
         from app.api.routes.scheduler.model import ScheduledJob
         from app.api.routes.assets.model import FamilyAssets, PersonalAsset
         from app.api.routes.insurance.model import FosInsuranceInstallment
@@ -256,14 +246,6 @@ class AdminService:
         await self.session.execute(delete(FosMoneyRule).where(FosMoneyRule.family_id == family_id))
         await self.session.execute(delete(FamilyInsurance).where(FamilyInsurance.family_id == family_id))
         await self.session.execute(delete(PersonalInsurance).where(PersonalInsurance.family_id == family_id))
-        await self.session.execute(
-            delete(Transfer).where((Transfer.family_id == family_id) | (Transfer.to_family_id == family_id))
-        )
-        await self.session.execute(
-            delete(FamilyRelationship).where(
-                (FamilyRelationship.family_a_id == family_id) | (FamilyRelationship.family_b_id == family_id)
-            )
-        )
         await self.session.execute(delete(FosFamilyJoinRequest).where(FosFamilyJoinRequest.family_id == family_id))
         await self.session.execute(delete(FosFamilyInvite).where(FosFamilyInvite.family_id == family_id))
         await self.session.execute(delete(SavingsLedger).where(SavingsLedger.family_id == family_id))

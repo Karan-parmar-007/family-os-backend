@@ -6,6 +6,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import and_, func, literal, or_, select, union_all, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.routes.category.category_model import FosCategory
 from app.api.routes.category.category_service import CategoryService
 from app.api.routes.family.model import Family
 from app.api.routes.insurance.insurance_schemas import (
@@ -26,8 +27,12 @@ from app.core.tz_eighteen import at_eighteen_utc, local_date, step_eighteen_utc
 Policy = FamilyInsurance | PersonalInsurance
 
 PERIODS_PER_YEAR = {"MONTHLY": 12, "QUARTERLY": 4, "HALF_YEARLY": 2, "YEARLY": 1}
-UNCATEGORIZED = "Uncategorized"
 CENT = Decimal("0.01")
+
+CATEGORY_REQUIRED = {
+    "message": "Validation failed",
+    "errors": {"categoryId": "Pick or add a category"},
+}
 
 
 def split_annual(annual: Decimal, periods: int) -> list[Decimal]:
@@ -49,15 +54,24 @@ class InsuranceService:
         fam = await self.pg_session.get(Family, ins.family_id)
         return fam.timezone if fam and fam.timezone else "Asia/Kolkata"
 
-    async def _category_name(self, category_id: UUID | None, *, user_id: UUID, is_personal: bool, family_id: UUID) -> str:
-        cat = await CategoryService(self.pg_session).require_usable(
+    async def _require_category(self, category_id: UUID | None, *, user_id: UUID, is_personal: bool, family_id: UUID) -> None:
+        if category_id is None:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=CATEGORY_REQUIRED)
+        await CategoryService(self.pg_session).require_usable(
             category_id,
             user_id=user_id,
             scope="PERSONAL" if is_personal else "FAMILY",
             family_id=None if is_personal else family_id,
             category_type="INSURANCE",
         )
-        return cat.name if cat else UNCATEGORIZED
+
+    async def category_names(self, ids: set[UUID]) -> dict[UUID, str]:
+        if not ids:
+            return {}
+        rows = (
+            await self.pg_session.execute(select(FosCategory.id, FosCategory.name).where(FosCategory.id.in_(ids)))
+        ).all()
+        return {cid: name for cid, name in rows}
 
     async def generate_interval_year(self, ins: Policy, first_due: datetime, tz: str) -> None:
         """Add one policy year of installments starting at ``first_due``."""
@@ -289,13 +303,12 @@ class InsuranceService:
         self, family_id: UUID, user_id: UUID, request: InsuranceCreateRequest
     ) -> tuple[Policy, bool]:
         is_personal = request.is_personal
-        type_name = (request.type or "").strip() or await self._category_name(
+        await self._require_category(
             request.category_id, user_id=user_id, is_personal=is_personal, family_id=family_id
         )
         common = dict(
             family_id=family_id,
             insurance_name=request.insurance_name.strip(),
-            type=type_name,
             category_id=request.category_id,
             provider=request.provider,
             policy_number=request.policy_number,
@@ -357,7 +370,7 @@ class InsuranceService:
             data.pop(key, None)
 
         if "category_id" in data:
-            ins.type = await self._category_name(
+            await self._require_category(
                 data["category_id"], user_id=actor_id, is_personal=is_personal, family_id=ins.family_id
             )
             ins.category_id = data.pop("category_id")

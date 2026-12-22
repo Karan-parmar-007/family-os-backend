@@ -63,6 +63,7 @@ class AssetResponse(BaseModel):
     let_everyone_edit: bool = False
     can_edit: bool = False
     is_personal: bool = False
+    currency: str
     created_at: datetime
 
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, from_attributes=True)

@@ -1,5 +1,4 @@
 # app/api/routes/profile/model.py
-import secrets
 from datetime import datetime
 from typing import ClassVar
 from uuid import UUID
@@ -7,11 +6,6 @@ from uuid import UUID
 import uuid6
 from sqlalchemy import Column, DateTime, String, Text
 from sqlmodel import Field, SQLModel, func
-
-
-def _generate_personal_code() -> str:
-    """8-digit numeric personal code (leading zeros preserved)."""
-    return f"{secrets.randbelow(100_000_000):08d}"
 
 
 class FosProfile(SQLModel, table=True):
@@ -40,10 +34,6 @@ class FosProfile(SQLModel, table=True):
     timezone: str = Field(
         default="Asia/Kolkata",
         sa_column=Column(String(64), nullable=False),
-    )
-    personal_code: str = Field(
-        default_factory=_generate_personal_code,
-        sa_column=Column(String(8), unique=True, nullable=False, index=True),
     )
     max_family_memberships: int = Field(default=2, nullable=False)
     setup_completed_at: datetime = Field(

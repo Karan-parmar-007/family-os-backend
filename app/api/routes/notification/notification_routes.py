@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException, Query, status
 from sse_starlette.sse import EventSourceResponse
 
 from app.api.all_dependencies.login_required import LoggedInUserDep
-from app.api.dependencies import NotificationServiceDep
+from app.api.dependencies import NotificationServiceDep, PGSessionDep
 from app.api.routes.notification.notification_events import (
     publish_notification_event,
     subscribe,
@@ -128,21 +128,27 @@ async def mark_all_read(
 
 
 @router.get("/stream")
-async def notification_stream(current_user: LoggedInUserDep):
+async def notification_stream(current_user: LoggedInUserDep, session: PGSessionDep):
     _require_notifications()
 
-    queue = subscribe(current_user.id)
+    # The stream only needs the user id. The request-scoped session stays alive
+    # until the stream ends, so close it now and hand its connection back to the
+    # pool instead of holding one per open tab.
+    user_id = current_user.id
+    await session.close()
+
+    queue = subscribe(user_id)
 
     async def event_generator():
         try:
             yield {
                 "event": "connected",
-                "data": json.dumps({"userId": str(current_user.id)}),
+                "data": json.dumps({"userId": str(user_id)}),
             }
             while True:
                 data = await queue.get()
                 yield {"event": "notification", "data": data}
         finally:
-            unsubscribe(current_user.id, queue)
+            unsubscribe(user_id, queue)
 
     return EventSourceResponse(event_generator())

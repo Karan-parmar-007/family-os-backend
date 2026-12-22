@@ -15,7 +15,6 @@ class FamilyInsurance(SQLModel, table=True):
     scope_type: str = Field(default="FAMILY")
 
     insurance_name: str
-    type: str # HEALTH, LIFE, TERM, VEHICLE, HOME, TRAVEL, etc
     provider: Optional[str] = Field(default=None)
     policy_number: Optional[str] = Field(default=None)
     insured_member: Optional[UUID] = Field(default=None, foreign_key="users.id") # Whose life/asset is covered
@@ -115,7 +114,6 @@ class PersonalInsurance(SQLModel, table=True):
 
     user_id: UUID = Field(foreign_key="users.id")
     insurance_name: str
-    type: str # HEALTH, LIFE, TERM, VEHICLE, HOME, TRAVEL, etc
     provider: Optional[str] = Field(default=None)
     policy_number: Optional[str] = Field(default=None)
     insured_member: Optional[UUID] = Field(default=None, foreign_key="users.id")
